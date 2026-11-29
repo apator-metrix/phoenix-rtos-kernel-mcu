@@ -7,8 +7,7 @@
  *
  * Copyright 2020, 2025 Phoenix Systems
  * Copyright 2026 Apator Metrix
- * Author: Aleksander Kaminski, Pawel Pisarczyk, Jacek Maksymowicz, Mateusz Karcz
- * Pawel Juszczyk
+ * Author: Aleksander Kaminski, Pawel Pisarczyk, Jacek Maksymowicz, Mateusz Karcz, Pawel Juszczyk
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -138,34 +137,6 @@ int hal_platformctl(void *ptr)
 						data->dmaLinkBaseAddr.dev,
 						data->dmaLinkBaseAddr.channel,
 						data->dmaLinkBaseAddr.addr);
-			}
-			break;
-		case pctl_regulator:
-			if (data->action == pctl_set) {
-				ret = _stm32_pwrSetRegulator(data->regulator.sel);
-			}
-			else if (data->action == pctl_get) {
-				ret = _stm32_pwrGetRegulator(&state);
-				if (ret == EOK) {
-					data->regulator.sel = state;
-				}
-			}
-			else {
-				/* No action required */
-			}
-			break;
-		case pctl_cpuvolt:
-			if (data->action == pctl_set) {
-				ret = _stm32_pwrSetVoltRange(data->cpuvolt.range);
-			}
-			else if (data->action == pctl_get) {
-				ret = _stm32_pwrGetVoltRange(&state);
-				if (ret == EOK) {
-					data->cpuvolt.range = state;
-				}
-			}
-			else {
-				/* No action required */
 			}
 			break;
 		default:
@@ -575,37 +546,10 @@ void _stm32_pwrEnterLPStop(time_t us)
 }
 
 
-/* Core voltage regulator selection (RM0487 9.3.3, 9.5.3, 9.5.13) */
-
-
-int _stm32_pwrSetRegulator(unsigned int sel)
-{
-	u32 t;
-
-	if ((sel != (unsigned int)pctl_regulator_ldo) && (sel != (unsigned int)pctl_regulator_smps)) {
-		return -EINVAL;
-	}
-
-	t = *(stm32_common.pwr + pwr_cr3) & ~(1U << 1); /* REGSEL */
-	t |= sel << 1;
-	*(stm32_common.pwr + pwr_cr3) = t;
-	hal_cpuDataMemoryBarrier();
-
-	return EOK;
-}
-
-
-int _stm32_pwrGetRegulator(unsigned int *sel)
-{
-	*sel = (*(stm32_common.pwr + pwr_sr) >> 1) & 1U; /* REGS */
-	return EOK;
-}
-
-
 /* Core voltage scaling range selection (RM0487 9.3.3, 9.5.4) */
 
 
-int _stm32_pwrSetVoltRange(unsigned int range)
+static int _stm32_pwrSetVoltRange(unsigned int range)
 {
 	u32 t;
 
@@ -640,18 +584,6 @@ int _stm32_pwrSetVoltRange(unsigned int range)
 }
 
 
-int _stm32_pwrGetVoltRange(unsigned int *range)
-{
-	if ((*(stm32_common.pwr + pwr_vosr) & (1U << 0)) != 0U) { /* R1EN */
-		*range = (unsigned int)pctl_voltRange1;
-	}
-	else {
-		*range = (unsigned int)pctl_voltRange2;
-	}
-	return EOK;
-}
-
-
 void _stm32_init(void)
 {
 	/* Base addresses init */
@@ -672,6 +604,18 @@ void _stm32_init(void)
 
 	/* Enable power module */
 	(void)_stm32_rccSetDevClock(pctl_pwr, 1U, 1U);
+
+#if defined(STM32U3_USE_SMPS)
+	/* Select the SMPS step-down converter as core regulator (PWR_CR3 REGSEL).
+	 * Enabled at build time from board_config.h; available only on SMPS packages.
+	 * When not defined, the LDO (reset default) is kept.
+	 */
+	*(stm32_common.pwr + pwr_cr3) |= (1U << 1); /* REGSEL = SMPS */
+	hal_cpuDataMemoryBarrier();
+#endif
+
+	/* Select low-power core voltage scaling range (range 2 is also the reset default) */
+	(void)_stm32_pwrSetVoltRange(pctl_voltRange2);
 
 	/* TODO: would be nice to have clock configuration options or the frequency passed from PLO */
 	stm32_common.cpuclk = 24U * 1000U * 1000U;
