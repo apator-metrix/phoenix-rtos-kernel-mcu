@@ -248,13 +248,6 @@ enum {
 };
 
 
-/* STM32U3 core voltage scaling range (PWR_VOSR): range 1 high-performance, range 2 low-power */
-enum {
-	pctl_voltRange1 = 1,
-	pctl_voltRange2 = 2,
-};
-
-
 typedef struct {
 	enum {
 		pctl_set = 0,

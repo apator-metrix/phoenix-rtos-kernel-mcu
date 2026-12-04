@@ -549,17 +549,32 @@ void _stm32_pwrEnterLPStop(time_t us)
 /* Core voltage scaling range selection (RM0487 9.3.3, 9.5.4) */
 
 
+/* Core voltage scaling range: range 1 high-performance, range 2 low-power */
+enum {
+	voltRange1 = 1,
+	voltRange2 = 2,
+};
+
+
 static int _stm32_pwrSetVoltRange(unsigned int range)
 {
 	u32 t;
 
-	if ((range != (unsigned int)pctl_voltRange1) && (range != (unsigned int)pctl_voltRange2)) {
+	if ((range != (unsigned int)voltRange1) && (range != (unsigned int)voltRange2)) {
 		return -EINVAL;
+	}
+
+	/* R1EN/R2EN may be changed only while the current range is ready, that is
+	 * R1RDY == R1EN and R2RDY == R2EN (RM0487 9.5.4). Wait for any range transition
+	 * started earlier (for example by PLO) to settle before reprogramming.
+	 */
+	while (((*(stm32_common.pwr + pwr_vosr) >> 16) & 0x3U) != (*(stm32_common.pwr + pwr_vosr) & 0x3U)) {
+		/* Wait for current range ready */
 	}
 
 	/* R1EN (bit 0) and R2EN (bit 1) must hold opposite values; writing them equal is ignored. */
 	t = *(stm32_common.pwr + pwr_vosr) & ~(0x3U); /* R2EN | R1EN */
-	if (range == (unsigned int)pctl_voltRange1) {
+	if (range == (unsigned int)voltRange1) {
 		t |= (1U << 0); /* R1EN */
 	}
 	else {
@@ -569,7 +584,7 @@ static int _stm32_pwrSetVoltRange(unsigned int range)
 	hal_cpuDataMemoryBarrier();
 
 	/* Wait until the selected range is ready (R1RDY for range 1, R2RDY for range 2) */
-	if (range == (unsigned int)pctl_voltRange1) {
+	if (range == (unsigned int)voltRange1) {
 		while ((*(stm32_common.pwr + pwr_vosr) & (1U << 16)) == 0U) {
 			/* Wait for R1RDY */
 		}
@@ -580,7 +595,32 @@ static int _stm32_pwrSetVoltRange(unsigned int range)
 		}
 	}
 
+	/* Above 24 MHz the EPOD booster must be enabled and ready in either range
+	 * (RM0487 Table 103). The booster can be enabled only once its input clock is
+	 * selected (RCC_CFGR4 BOOSTSEL != 0), which PLO configures when it runs the core
+	 * above 24 MHz. Enable and wait for the booster whenever a booster clock is present,
+	 * so the selected range is valid up to its maximum frequency; otherwise the core
+	 * runs at <= 24 MHz and the booster is left off.
+	 */
+	if ((*(stm32_common.rcc + rcc_cfgr4) & 0x3U) != 0U) { /* BOOSTSEL */
+		*(stm32_common.pwr + pwr_vosr) |= (1U << 8); /* BOOSTEN */
+		hal_cpuDataMemoryBarrier();
+		while ((*(stm32_common.pwr + pwr_vosr) & (1U << 24)) == 0U) {
+			/* Wait for BOOSTRDY */
+		}
+	}
+
 	return EOK;
+}
+
+
+static unsigned int _stm32_pwrGetVoltRange(void)
+{
+	if ((*(stm32_common.pwr + pwr_vosr) & (1U << 0)) != 0U) { /* R1EN */
+		return (unsigned int)voltRange1;
+	}
+
+	return (unsigned int)voltRange2;
 }
 
 
@@ -614,8 +654,12 @@ void _stm32_init(void)
 	hal_cpuDataMemoryBarrier();
 #endif
 
-	/* Select low-power core voltage scaling range (range 2 is also the reset default) */
-	(void)_stm32_pwrSetVoltRange(pctl_voltRange2);
+	/* The voltage scaling range may be configured by PLO in the background, so do not
+	 * force a fixed range. Read it back, select range 1 (valid for every supported
+	 * clock speed), then restore the range that PLO had selected.
+	 */
+	unsigned int savedRange = _stm32_pwrGetVoltRange();
+	(void)_stm32_pwrSetVoltRange(savedRange);
 
 	/* TODO: would be nice to have clock configuration options or the frequency passed from PLO */
 	stm32_common.cpuclk = 24U * 1000U * 1000U;
