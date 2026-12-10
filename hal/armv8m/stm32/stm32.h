@@ -6,7 +6,9 @@
  * STM32 basic peripherals control functions
  *
  * Copyright 2017, 2019-2020, 2025 Phoenix Systems
- * Author: Aleksander Kaminski, Pawel Pisarczyk, Jacek Maksymowicz
+ * Copyright 2026 Apator Metrix
+ * Author: Aleksander Kaminski, Pawel Pisarczyk, Jacek Maksymowicz,
+ * Pawel Juszczyk
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
