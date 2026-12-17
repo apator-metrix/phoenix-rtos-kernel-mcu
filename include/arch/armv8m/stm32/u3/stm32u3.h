@@ -7,7 +7,7 @@
  * Based on stm32u3c5xx.h by STMicroelectronics
  *
  * Copyright 2026 Apator Metrix
- * Authors: Mateusz Karcz, Pawel Juszczyk
+ * Authors: Mateusz Karcz
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
